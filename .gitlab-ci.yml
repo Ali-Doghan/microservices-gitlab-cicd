@@ -1,0 +1,89 @@
+stages:
+  - build
+  - deploy_dev
+  - deploy_qa
+  - deploy_staging
+  - deploy_prod
+
+variables:
+  IMAGE_GATEWAY: "$DOCKERHUB_USER/gateway"
+  IMAGE_USERS: "$DOCKERHUB_USER/users"
+  IMAGE_ORDERS: "$DOCKERHUB_USER/orders"
+  NODEPORT_DEV: "30080"
+  NODEPORT_QA: "30081"
+  NODEPORT_STAGING: "30082"
+  NODEPORT_PROD: "30083"
+
+.deploy_template: &deploy_template
+  image:
+    name: alpine/helm:3.12.0
+    entrypoint: [""]
+  before_script:
+    - mkdir -p ~/.kube
+    - echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+    - chmod 600 ~/.kube/config
+
+build_push_gateway:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - docker login -u "$DOCKERHUB_USER" -p "$DOCKERHUB_TOKEN"
+    - docker build -t "$IMAGE_GATEWAY:$CI_COMMIT_SHORT_SHA" ./gateway
+    - docker push "$IMAGE_GATEWAY:$CI_COMMIT_SHORT_SHA"
+
+build_push_users:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - docker login -u "$DOCKERHUB_USER" -p "$DOCKERHUB_TOKEN"
+    - docker build -t "$IMAGE_USERS:$CI_COMMIT_SHORT_SHA" ./users
+    - docker push "$IMAGE_USERS:$CI_COMMIT_SHORT_SHA"
+
+build_push_orders:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
+  script:
+    - docker login -u "$DOCKERHUB_USER" -p "$DOCKERHUB_TOKEN"
+    - docker build -t "$IMAGE_ORDERS:$CI_COMMIT_SHORT_SHA" ./orders
+    - docker push "$IMAGE_ORDERS:$CI_COMMIT_SHORT_SHA"
+
+deploy_dev:
+  <<: *deploy_template
+  stage: deploy_dev
+  script:
+    - helm upgrade --install gateway ./gateway-chart -n dev --set image.repository=$IMAGE_GATEWAY --set image.tag=$CI_COMMIT_SHORT_SHA --set service.nodePort=$NODEPORT_DEV --set env.JWT_SECRET_KEY=$JWT_SECRET_KEY --insecure-skip-tls-verify
+    - helm upgrade --install users ./users-chart -n dev --set image.repository=$IMAGE_USERS --set image.tag=$CI_COMMIT_SHORT_SHA --insecure-skip-tls-verify
+    - helm upgrade --install orders ./orders-chart -n dev --set image.repository=$IMAGE_ORDERS --set image.tag=$CI_COMMIT_SHORT_SHA --insecure-skip-tls-verify
+
+deploy_qa:
+  <<: *deploy_template
+  stage: deploy_qa
+  script:
+    - helm upgrade --install gateway ./gateway-chart -n qa --set image.repository=$IMAGE_GATEWAY --set image.tag=$CI_COMMIT_SHORT_SHA --set service.nodePort=$NODEPORT_QA --set env.JWT_SECRET_KEY=$JWT_SECRET_KEY --insecure-skip-tls-verify
+    - helm upgrade --install users ./users-chart -n qa --set image.repository=$IMAGE_USERS --set image.tag=$CI_COMMIT_SHORT_SHA --insecure-skip-tls-verify
+    - helm upgrade --install orders ./orders-chart -n qa --set image.repository=$IMAGE_ORDERS --set image.tag=$CI_COMMIT_SHORT_SHA --insecure-skip-tls-verify
+
+deploy_staging:
+  <<: *deploy_template
+  stage: deploy_staging
+  script:
+    - helm upgrade --install gateway ./gateway-chart -n staging --set image.repository=$IMAGE_GATEWAY --set image.tag=$CI_COMMIT_SHORT_SHA --set service.nodePort=$NODEPORT_STAGING --set env.JWT_SECRET_KEY=$JWT_SECRET_KEY --insecure-skip-tls-verify
+    - helm upgrade --install users ./users-chart -n staging --set image.repository=$IMAGE_USERS --set image.tag=$CI_COMMIT_SHORT_SHA --insecure-skip-tls-verify
+    - helm upgrade --install orders ./orders-chart -n staging --set image.repository=$IMAGE_ORDERS --set image.tag=$CI_COMMIT_SHORT_SHA --insecure-skip-tls-verify
+
+deploy_prod:
+  <<: *deploy_template
+  stage: deploy_prod
+  script:
+    - helm upgrade --install gateway ./gateway-chart -n prod --set image.repository=$IMAGE_GATEWAY --set image.tag=$CI_COMMIT_SHORT_SHA --set service.nodePort=$NODEPORT_PROD --set env.JWT_SECRET_KEY=$JWT_SECRET_KEY --insecure-skip-tls-verify
+    - helm upgrade --install users ./users-chart -n prod --set image.repository=$IMAGE_USERS --set image.tag=$CI_COMMIT_SHORT_SHA --insecure-skip-tls-verify
+    - helm upgrade --install orders ./orders-chart -n prod --set image.repository=$IMAGE_ORDERS --set image.tag=$CI_COMMIT_SHORT_SHA --insecure-skip-tls-verify
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "Main"'
+      when: manual
